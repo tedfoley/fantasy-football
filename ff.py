@@ -58,9 +58,10 @@ def cmd_leagues(args):
         for m in d.get("schedule", []):
             if m.get("matchupPeriodId") == sp:
                 for side in ("home", "away"):
-                    if m[side]["teamId"] == info["teamId"]:
-                        opp_id = m["away" if side == "home" else "home"]["teamId"]
-                        opp = next(t["name"] for t in d["teams"] if t["id"] == opp_id)
+                    if m.get(side, {}).get("teamId") == info["teamId"]:
+                        other = m.get("away" if side == "home" else "home")
+                        opp = (next(t["name"] for t in d["teams"] if t["id"] == other["teamId"])
+                               if other else "BYE")
         row = {
             "league": info["name"], "id": lid, "alias": info.get("alias"),
             "record": f'{rec["wins"]}-{rec["losses"]}' + (f'-{rec["ties"]}' if rec["ties"] else ""),
