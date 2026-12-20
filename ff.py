@@ -163,8 +163,10 @@ def _roster_entries(c, lid, team_id):
 def cmd_set_lineup(args):
     c = Client(args.season)
     lid, info = resolve_league(args.league)
-    _, sp, team, games = _roster_entries(c, lid, info["teamId"])
+    d, sp, team, games = _roster_entries(c, lid, info["teamId"])
+    slot_counts = d.get("settings", {}).get("rosterSettings", {}).get("lineupSlotCounts", {})
     roster = {e["playerPoolEntry"]["player"]["id"]: e for e in team["roster"]["entries"]}
+    moving_map = {int(m.split(":")[0]): int(m.split(":")[1]) for m in args.move}
     items = []
     for mv in args.move:
         pid_s, slot_s = mv.split(":")
@@ -178,15 +180,18 @@ def cmd_set_lineup(args):
         from_slot = e["lineupSlotId"]
         if from_slot == to_slot:
             raise SystemExit(f"{p['name']} already in slot {to_slot}")
-        moving = {int(m.split(":")[0]) for m in args.move}
         if to_slot not in BENCH_SLOTS:
-            displaced = next((x for x in team["roster"]["entries"]
-                              if x["lineupSlotId"] == to_slot
-                              and x["playerPoolEntry"]["player"]["id"] not in moving), None)
-            if displaced:
-                dp = describe_entry(displaced, sp, games)
-                if dp["locked"]:
-                    raise SystemExit(f"refusing: {dp['name']} occupying slot {to_slot} is locked")
+            cap = slot_counts.get(str(to_slot), 1)
+            staying = [x for x in team["roster"]["entries"]
+                       if x["lineupSlotId"] == to_slot
+                       and x["playerPoolEntry"]["player"]["id"] not in moving_map]
+            entering = sum(1 for s in moving_map.values() if s == to_slot)
+            if len(staying) + entering > cap:
+                locked_staying = [describe_entry(x, sp, games) for x in staying
+                                  if describe_entry(x, sp, games)["locked"]]
+                if len(locked_staying) + entering > cap:
+                    raise SystemExit(f"refusing: {locked_staying[0]['name']} occupying slot {to_slot} is locked")
+                dp = describe_entry(staying[0], sp, games)
                 print(f'note: {dp["name"]} occupies slot {to_slot}; include a --move for them too')
         items.append({"playerId": pid, "type": "LINEUP",
                       "fromLineupSlotId": from_slot, "toLineupSlotId": to_slot})
